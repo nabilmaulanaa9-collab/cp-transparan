@@ -1,0 +1,230 @@
+name: Build APK
+on:
+  workflow_dispatch:
+    inputs:
+      alpha:
+        description: "Pekat panel (0.0 transparan total - 1.0 bawaan)"
+        default: "0.45"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Tulis project
+        run: |
+          mkdir -p $(dirname settings.gradle)
+          cat > settings.gradle <<'EOF_FILE'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = 'CPTransparent'
+          include ':app', ':xposedstub'
+          EOF_FILE
+          mkdir -p $(dirname build.gradle)
+          cat > build.gradle <<'EOF_FILE'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF_FILE
+          mkdir -p $(dirname gradle.properties)
+          cat > gradle.properties <<'EOF_FILE'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=false
+          EOF_FILE
+          mkdir -p $(dirname xposedstub/build.gradle)
+          cat > xposedstub/build.gradle <<'EOF_FILE'
+          plugins { id 'java-library' }
+          java {
+              sourceCompatibility = JavaVersion.VERSION_1_8
+              targetCompatibility = JavaVersion.VERSION_1_8
+          }
+          EOF_FILE
+          mkdir -p $(dirname xposedstub/src/main/java/de/robv/android/xposed/IXposedHookLoadPackage.java)
+          cat > xposedstub/src/main/java/de/robv/android/xposed/IXposedHookLoadPackage.java <<'EOF_FILE'
+          package de.robv.android.xposed;
+          import de.robv.android.xposed.callbacks.XC_LoadPackage;
+          public interface IXposedHookLoadPackage {
+              void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable;
+          }
+          EOF_FILE
+          mkdir -p $(dirname xposedstub/src/main/java/de/robv/android/xposed/callbacks/XC_LoadPackage.java)
+          cat > xposedstub/src/main/java/de/robv/android/xposed/callbacks/XC_LoadPackage.java <<'EOF_FILE'
+          package de.robv.android.xposed.callbacks;
+          public abstract class XC_LoadPackage {
+              public static class LoadPackageParam {
+                  public String packageName;
+                  public ClassLoader classLoader;
+              }
+          }
+          EOF_FILE
+          mkdir -p $(dirname xposedstub/src/main/java/de/robv/android/xposed/XC_MethodHook.java)
+          cat > xposedstub/src/main/java/de/robv/android/xposed/XC_MethodHook.java <<'EOF_FILE'
+          package de.robv.android.xposed;
+          public abstract class XC_MethodHook {
+              protected void beforeHookedMethod(MethodHookParam param) throws Throwable {}
+              protected void afterHookedMethod(MethodHookParam param) throws Throwable {}
+              public static class MethodHookParam {
+                  public Object thisObject;
+                  public Object[] args;
+                  public Object getResult() { return null; }
+                  public void setResult(Object o) {}
+                  public void setObjectExtra(String k, Object v) {}
+                  public Object getObjectExtra(String k) { return null; }
+              }
+          }
+          EOF_FILE
+          mkdir -p $(dirname xposedstub/src/main/java/de/robv/android/xposed/XposedBridge.java)
+          cat > xposedstub/src/main/java/de/robv/android/xposed/XposedBridge.java <<'EOF_FILE'
+          package de.robv.android.xposed;
+          public final class XposedBridge {
+              public static void log(String text) {}
+              public static void log(Throwable t) {}
+          }
+          EOF_FILE
+          mkdir -p $(dirname xposedstub/src/main/java/de/robv/android/xposed/XposedHelpers.java)
+          cat > xposedstub/src/main/java/de/robv/android/xposed/XposedHelpers.java <<'EOF_FILE'
+          package de.robv.android.xposed;
+          public final class XposedHelpers {
+              public static Object findAndHookMethod(String cls, ClassLoader cl, String method, Object... params) { return null; }
+              public static Object callMethod(Object obj, String method, Object... args) { return null; }
+          }
+          EOF_FILE
+          mkdir -p $(dirname app/build.gradle)
+          cat > app/build.gradle <<'EOF_FILE'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.example.cptransparent'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.example.cptransparent'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          dependencies {
+              compileOnly project(':xposedstub')
+          }
+          EOF_FILE
+          mkdir -p $(dirname app/src/main/AndroidManifest.xml)
+          cat > app/src/main/AndroidManifest.xml <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="CP Transparan XOS16" android:allowBackup="false">
+                  <meta-data android:name="xposedmodule" android:value="true" />
+                  <meta-data android:name="xposeddescription" android:value="Control Center XOS 16 lebih transparan" />
+                  <meta-data android:name="xposedminversion" android:value="82" />
+                  <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
+              </application>
+          </manifest>
+          EOF_FILE
+          mkdir -p $(dirname app/src/main/res/values/arrays.xml)
+          cat > app/src/main/res/values/arrays.xml <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string-array name="xposed_scope">
+                  <item>com.android.systemui</item>
+              </string-array>
+          </resources>
+          EOF_FILE
+          mkdir -p $(dirname app/src/main/assets/xposed_init)
+          cat > app/src/main/assets/xposed_init <<'EOF_FILE'
+          com.example.cptransparent.TransparentHook
+          EOF_FILE
+          mkdir -p $(dirname app/src/main/java/com/example/cptransparent/TransparentHook.java)
+          cat > app/src/main/java/com/example/cptransparent/TransparentHook.java <<'EOF_FILE'
+          package com.example.cptransparent;
+
+          import android.graphics.Color;
+          import android.graphics.Paint;
+
+          import de.robv.android.xposed.IXposedHookLoadPackage;
+          import de.robv.android.xposed.XC_MethodHook;
+          import de.robv.android.xposed.XposedBridge;
+          import de.robv.android.xposed.XposedHelpers;
+          import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+          /**
+           * Bikin panel Control Center XOS 16.3 lebih transparan.
+           * Target: TranSystemUI (com.android.systemui), Infinix Hot 60 Pro.
+           *
+           * Atur nilai di bawah (0.0 = hilang total, 1.0 = bawaan).
+           */
+          public class TransparentHook implements IXposedHookLoadPackage {
+
+              // Seberapa pekat lapisan blur/warna panel (turunkan = lebih transparan)
+              static final float PANEL_ALPHA = ALPHA_PLACEHOLDERf;
+
+              private static final String TAG = "CPTransparent: ";
+
+              @Override
+              public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
+                  if (!"com.android.systemui".equals(lpparam.packageName)) return;
+                  ClassLoader cl = lpparam.classLoader;
+                  final String panelBlurView = "com.transsion.systemui.widget.PanelBlurView";
+
+                  // 1) Kecilkan alpha warna blur panel
+                  try {
+                      XposedHelpers.findAndHookMethod(panelBlurView, cl, "setBlurColor", int.class,
+                              new XC_MethodHook() {
+                                  @Override
+                                  protected void beforeHookedMethod(MethodHookParam p) {
+                                      int c = (int) p.args[0];
+                                      int a = Math.round(Color.alpha(c) * PANEL_ALPHA);
+                                      p.args[0] = (c & 0x00FFFFFF) | (a << 24);
+                                  }
+                              });
+                      XposedBridge.log(TAG + "hook setBlurColor OK");
+                  } catch (Throwable t) {
+                      XposedBridge.log(TAG + "setBlurColor gagal: " + t);
+                  }
+
+                  // 2) Kecilkan alpha paint saat PanelBlurView digambar
+                  try {
+                      XposedHelpers.findAndHookMethod(panelBlurView, cl, "draw", android.graphics.Canvas.class,
+                              new XC_MethodHook() {
+                                  @Override
+                                  protected void beforeHookedMethod(MethodHookParam p) {
+                                      Object o = XposedHelpers.callMethod(p.thisObject, "getPaint");
+                                      if (o instanceof Paint) {
+                                          Paint paint = (Paint) o;
+                                          int orig = paint.getAlpha();
+                                          p.setObjectExtra("origAlpha", orig);
+                                          paint.setAlpha(Math.round(orig * PANEL_ALPHA));
+                                      }
+                                  }
+
+                                  @Override
+                                  protected void afterHookedMethod(MethodHookParam p) {
+                                      Object orig = p.getObjectExtra("origAlpha");
+                                      Object o = XposedHelpers.callMethod(p.thisObject, "getPaint");
+                                      if (orig instanceof Integer && o instanceof Paint) {
+                                          ((Paint) o).setAlpha((Integer) orig);
+                                      }
+                                  }
+                              });
+                      XposedBridge.log(TAG + "hook draw OK");
+                  } catch (Throwable t) {
+                      XposedBridge.log(TAG + "draw gagal: " + t);
+                  }
+              }
+          }
+          EOF_FILE
+          sed -i "s/ALPHA_PLACEHOLDER/${{ github.event.inputs.alpha }}/" app/src/main/java/com/example/cptransparent/TransparentHook.java
+      - name: Build
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CPTransparent-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          
